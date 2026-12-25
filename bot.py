@@ -1,6 +1,7 @@
 import json
 import os
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 from flask import Flask
@@ -36,27 +37,55 @@ ADMIN_ID = (os.environ.get("TELEGRAM_ADMIN_ID") or os.environ.get("ADMIN_TELEGRA
 CHANNEL_USERNAME = "@viralvideo7885"
 MINI_APP_URL = "https://t.me/saifulappbot?startapp=open"
 SUPPORT_URL = "https://t.me/Saiful7579"
-USERS_FILE = Path(os.environ.get("USERS_FILE", "bot_users.json"))
+USERS_FILE = Path(os.environ.get("USERS_FILE", "bot_users_v2.json"))
+BOT_START_TIME = datetime.now(timezone.utc)
 
-def load_users() -> set[int]:
+def today_utc_str() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+def load_users_data() -> dict[str, str]:
     if not USERS_FILE.exists():
-        return set()
+        return {}
     try:
         data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
-        return {int(x) for x in data if str(x).isdigit()}
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items() if str(k).isdigit()}
+        if isinstance(data, list):
+            default_day = today_utc_str()
+            return {str(x): default_day for x in data if str(x).isdigit()}
+        return {}
     except Exception as e:
         logging.error(f"Error loading users: {e}")
-        return set()
+        return {}
 
-def record_user(user_id: int) -> int:
-    users = load_users()
-    users.add(int(user_id))
-    try:
-        USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        USERS_FILE.write_text(json.dumps(sorted(users)), encoding="utf-8")
-    except Exception as e:
-        logging.error(f"Error saving user: {e}")
-    return len(users)
+def record_user(user_id: int) -> dict[str, str]:
+    users = load_users_data()
+    uid = str(int(user_id))
+    if uid not in users:
+        users[uid] = today_utc_str()
+        try:
+            USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            USERS_FILE.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as e:
+            logging.error(f"Error saving user: {e}")
+    return users
+
+def format_uptime(start_time: datetime) -> str:
+    delta = datetime.now(timezone.utc) - start_time
+    total_seconds = max(0, int(delta.total_seconds()))
+    days, rem = divmod(total_seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
+
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if minutes:
+        parts.append(f"{minutes}m")
+    parts.append(f"{seconds}s")
+    return " ".join(parts)
 
 def is_admin(user_id: int) -> bool:
     admin_ids = {x.strip() for x in ADMIN_ID.split(",") if x.strip()}
@@ -127,10 +156,17 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⛔ এই কমান্ডটি শুধু অ্যাডমিনের জন্য।")
         return
 
-    total_users = len(load_users())
+    users = load_users_data()
+    total_users = len(users)
+    today_str = today_utc_str()
+    today_new = sum(1 for joined_day in users.values() if joined_day == today_str)
+    uptime = format_uptime(BOT_START_TIME)
+
     text = (
         "📊 **Bot Status**\n\n"
         f"• Bot Users: `{total_users}`\n"
+        f"• Today New: `{today_new}`\n"
+        f"• Uptime: `{uptime}`\n"
         f"• Mini App: `{MINI_APP_URL}`\n"
         "• Status: Online"
     )
