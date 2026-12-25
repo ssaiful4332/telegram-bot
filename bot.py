@@ -1,5 +1,7 @@
+import json
 import os
 import logging
+from pathlib import Path
 from threading import Thread
 from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,7 +13,7 @@ logging.basicConfig(
     level=logging.INFO
 )
 
-# Render Keep-Alive Web Server (Flask)
+# Keep-Alive Web Server (Flask)
 app_flask = Flask(__name__)
 
 @app_flask.route('/')
@@ -33,7 +35,28 @@ ADMIN_ID = (os.environ.get("TELEGRAM_ADMIN_ID") or os.environ.get("ADMIN_TELEGRA
 
 CHANNEL_USERNAME = "@viralvideo7885"
 MINI_APP_URL = "https://t.me/saifulappbot?startapp=open"
-SUPPORT_URL = "https://t.me/saifulappbot"  # প্রয়োজনে নিজের সাপোর্ট আইডি/চ্যানেল লিংক দিন
+SUPPORT_URL = "https://t.me/Saiful7579"
+USERS_FILE = Path(os.environ.get("USERS_FILE", "bot_users.json"))
+
+def load_users() -> set[int]:
+    if not USERS_FILE.exists():
+        return set()
+    try:
+        data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+        return {int(x) for x in data if str(x).isdigit()}
+    except Exception as e:
+        logging.error(f"Error loading users: {e}")
+        return set()
+
+def record_user(user_id: int) -> int:
+    users = load_users()
+    users.add(int(user_id))
+    try:
+        USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        USERS_FILE.write_text(json.dumps(sorted(users)), encoding="utf-8")
+    except Exception as e:
+        logging.error(f"Error saving user: {e}")
+    return len(users)
 
 def is_admin(user_id: int) -> bool:
     admin_ids = {x.strip() for x in ADMIN_ID.split(",") if x.strip()}
@@ -68,6 +91,7 @@ def get_verified_markup():
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     chat_id = update.effective_chat.id
+    record_user(user.id)
 
     is_member = await is_user_member(context, user.id)
 
@@ -103,17 +127,10 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("⛔ এই কমান্ডটি শুধু অ্যাডমিনের জন্য।")
         return
 
-    member_count_text = "N/A"
-    try:
-        count = await context.bot.get_chat_member_count(chat_id=CHANNEL_USERNAME)
-        member_count_text = str(count)
-    except Exception as e:
-        logging.error(f"Error fetching member count: {e}")
-
+    total_users = len(load_users())
     text = (
-        "📊 **Bot & Channel Status**\n\n"
-        f"• Channel: `{CHANNEL_USERNAME}`\n"
-        f"• Members: `{member_count_text}`\n"
+        "📊 **Bot Status**\n\n"
+        f"• Bot Users: `{total_users}`\n"
         f"• Mini App: `{MINI_APP_URL}`\n"
         "• Status: Online"
     )
@@ -124,6 +141,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
 
     user = query.from_user
+    record_user(user.id)
+
     if query.data == "check_join":
         is_member = await is_user_member(context, user.id)
         if is_member:
